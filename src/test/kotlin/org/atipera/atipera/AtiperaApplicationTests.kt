@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.util.StopWatch
 import org.springframework.web.client.HttpClientErrorException
 
 @SpringBootTest(classes = [AtiperaApplication::class])
@@ -126,4 +127,79 @@ class GitHubServiceHappyPathIT {
 
         assertThat(exception.statusCode.value()).isEqualTo(401)
     }
+
+    @Test
+    fun `should fetch branches in parallel and finish in about 2 seconds`() {
+        // given
+        stubFor(
+            get(urlEqualTo("/users/john/repos"))
+                .willReturn(
+                    aResponse()
+                        .withFixedDelay(1000)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(
+                            """
+                        [
+                          { "name": "repo1", "fork": false, "owner": { "login": "john" } },
+                          { "name": "repo2", "fork": false, "owner": { "login": "john" } },
+                          { "name": "repo3", "fork": true,  "owner": { "login": "john" } }
+                        ]
+                        """
+                        )
+                )
+        )
+
+        stubFor(
+            get(urlEqualTo("/repos/john/repo1/branches"))
+                .willReturn(
+                    aResponse()
+                        .withFixedDelay(1000)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(
+                            """
+                        [
+                          { "name": "main", "commit": { "sha": "abc123" } }
+                        ]
+                        """
+                        )
+                )
+        )
+
+        stubFor(
+            get(urlEqualTo("/repos/john/repo2/branches"))
+                .willReturn(
+                    aResponse()
+                        .withFixedDelay(1000)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(
+                            """
+                        [
+                          { "name": "main", "commit": { "sha": "def456" } }
+                        ]
+                        """
+                        )
+                )
+        )
+
+        val stopWatch = StopWatch()
+        stopWatch.start()
+
+        // when
+        val result = service.getRepositories("john")
+
+        stopWatch.stop()
+        val duration = stopWatch.totalTimeMillis
+
+        // then — funkcjonalnie
+        assertThat(result).hasSize(2)
+
+        // then — liczba requestów
+        verify(3, getRequestedFor(urlMatching(".*")))
+
+        // then — czas (dowód równoległości)
+        assertThat(duration)
+            .isGreaterThanOrEqualTo(2000)
+            .isLessThan(2500)
+    }
+
 }
