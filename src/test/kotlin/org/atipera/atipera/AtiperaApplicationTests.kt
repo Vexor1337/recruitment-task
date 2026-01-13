@@ -190,13 +190,11 @@ class GitHubServiceHappyPathIT {
         stopWatch.stop()
         val duration = stopWatch.totalTimeMillis
 
-        // then — funkcjonalnie
+        // then
         assertThat(result).hasSize(2)
 
-        // then — liczba requestów
         verify(3, getRequestedFor(urlMatching(".*")))
 
-        // then — czas (dowód równoległości)
         assertThat(duration)
             .isGreaterThanOrEqualTo(2000)
             .isLessThan(2500)
